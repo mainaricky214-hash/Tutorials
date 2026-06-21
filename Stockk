@@ -1,0 +1,6 @@
+unzip stockpilot.zip && cd stockpilot
+git init
+git add .
+git commit -m "Initial commit: StockPilot inventory tracker"
+git remote add origin https://github.com/yourname/stockpilot.git
+git push -u origin main
