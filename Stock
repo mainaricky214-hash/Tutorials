@@ -1,0 +1,303 @@
+import { useState, useMemo } from "react";
+
+const INITIAL_PRODUCTS = [
+  { id: 1, sku: "ELC-001", name: "USB-C Hub 7-Port", category: "Electronics", location: "Shelf A1", price: 2400, quantity: 3, threshold: 5, supplier: "TechSupply Ltd" },
+  { id: 2, sku: "ELC-002", name: "Wireless Mouse", category: "Electronics", location: "Shelf A2", price: 1500, quantity: 18, threshold: 10, supplier: "TechSupply Ltd" },
+  { id: 3, sku: "STA-001", name: "A4 Printing Paper (Ream)", category: "Stationery", location: "Shelf B1", price: 550, quantity: 4, threshold: 10, supplier: "Office Essentials" },
+  { id: 4, sku: "STA-002", name: "Ballpoint Pens (Box/50)", category: "Stationery", location: "Shelf B2", price: 320, quantity: 22, threshold: 5, supplier: "Office Essentials" },
+  { id: 5, sku: "CLN-001", name: "Hand Sanitizer 500ml", category: "Cleaning", location: "Shelf C1", price: 480, quantity: 2, threshold: 8, supplier: "CleanCo Kenya" },
+];
+
+const INITIAL_MOVEMENTS = [
+  { id: 1, product_id: 1, productName: "USB-C Hub 7-Port", sku: "ELC-001", type: "in", quantity: 5, note: "Restocked from supplier", date: "2026-06-28" },
+  { id: 2, product_id: 3, productName: "A4 Printing Paper (Ream)", sku: "STA-001", type: "out", quantity: 6, note: "Monthly office use", date: "2026-07-01" },
+  { id: 3, product_id: 5, productName: "Hand Sanitizer 500ml", sku: "CLN-001", type: "out", quantity: 3, note: "Floor refill", date: "2026-07-03" },
+];
+
+const CATEGORIES = ["Electronics", "Stationery", "Cleaning", "Furniture", "Food & Beverage", "Other"];
+
+const colors = {
+  bg: "#0F1117",
+  surface: "#1A1D27",
+  card: "#1E2132",
+  border: "#2A2E45",
+  accent: "#6C63FF",
+  accentLight: "#8B85FF",
+  green: "#22C55E",
+  red: "#EF4444",
+  amber: "#F59E0B",
+  text: "#E8E9F0",
+  muted: "#8B8FA8",
+  lowStock: "#2D1F0F",
+  lowStockBorder: "#F59E0B",
+};
+
+const Badge = ({ children, color = colors.accent }) => (
+  <span style={{ background: color + "22", color, border: `1px solid ${color}44`, borderRadius: 6, fontSize: 11, fontWeight: 700, padding: "2px 8px", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+    {children}
+  </span>
+);
+
+const Stat = ({ label, value, sub, accent }) => (
+  <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 14, padding: "20px 24px", flex: 1, minWidth: 140 }}>
+    <div style={{ color: colors.muted, fontSize: 12, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 8 }}>{label}</div>
+    <div style={{ fontSize: 32, fontWeight: 800, color: accent || colors.text, lineHeight: 1 }}>{value}</div>
+    {sub && <div style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{sub}</div>}
+  </div>
+);
+
+const Modal = ({ title, onClose, children }) => (
+  <div style={{ position: "fixed", inset: 0, background: "#000A", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: 18, width: "100%", maxWidth: 480, padding: 32, position: "relative" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: colors.text }}>{title}</h3>
+        <button onClick={onClose} style={{ background: "none", border: "none", color: colors.muted, cursor: "pointer", fontSize: 20, lineHeight: 1 }}>✕</button>
+      </div>
+      {children}
+    </div>
+  </div>
+);
+
+const Input = ({ label, ...props }) => (
+  <div style={{ marginBottom: 16 }}>
+    <label style={{ display: "block", color: colors.muted, fontSize: 12, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: 6 }}>{label}</label>
+    <input {...props} style={{ width: "100%", background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 8, padding: "10px 12px", color: colors.text, fontSize: 14, boxSizing: "border-box", outline: "none", ...props.style }} />
+  </div>
+);
+
+const Select = ({ label, children, ...props }) => (
+  <div style={{ marginBottom: 16 }}>
+    <label style={{ display: "block", color: colors.muted, fontSize: 12, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: 6 }}>{label}</label>
+    <select {...props} style={{ width: "100%", background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 8, padding: "10px 12px", color: colors.text, fontSize: 14, boxSizing: "border-box", outline: "none" }}>
+      {children}
+    </select>
+  </div>
+);
+
+const Btn = ({ children, variant = "primary", style: s, ...props }) => {
+  const base = { border: "none", borderRadius: 9, padding: "10px 20px", fontWeight: 700, fontSize: 13, cursor: "pointer", transition: "opacity 0.15s", letterSpacing: "0.02em" };
+  const variants = {
+    primary: { background: colors.accent, color: "#fff" },
+    ghost: { background: colors.border, color: colors.text },
+    danger: { background: colors.red + "22", color: colors.red, border: `1px solid ${colors.red}44` },
+  };
+  return <button style={{ ...base, ...variants[variant], ...s }} {...props}>{children}</button>;
+};
+
+export default function StockPilot() {
+  const [products, setProducts] = useState(INITIAL_PRODUCTS);
+  const [movements, setMovements] = useState(INITIAL_MOVEMENTS);
+  const [view, setView] = useState("dashboard");
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [modal, setModal] = useState(null); // null | "add" | "stock" | "detail"
+  const [selected, setSelected] = useState(null);
+  const [nextId, setNextId] = useState(6);
+  const [nextMvId, setNextMvId] = useState(4);
+  const [form, setForm] = useState({});
+  const [stockForm, setStockForm] = useState({ type: "in", quantity: "", note: "" });
+  const [toast, setToast] = useState(null);
+
+  const showToast = (msg, ok = true) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 2800);
+  };
+
+  const lowStock = useMemo(() => products.filter(p => p.quantity <= p.threshold), [products]);
+  const totalValue = useMemo(() => products.reduce((s, p) => s + p.price * p.quantity, 0), [products]);
+
+  const filtered = useMemo(() => {
+    return products.filter(p => {
+      const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase());
+      const matchCat = categoryFilter === "All" || p.category === categoryFilter;
+      return matchSearch && matchCat;
+    });
+  }, [products, search, categoryFilter]);
+
+  const openAdd = () => { setForm({ sku: "", name: "", category: "Electronics", location: "", price: "", quantity: "", threshold: "5", supplier: "" }); setModal("add"); };
+  const openStock = (p) => { setSelected(p); setStockForm({ type: "in", quantity: "", note: "" }); setModal("stock"); };
+  const openDetail = (p) => { setSelected(p); setModal("detail"); };
+
+  const saveProduct = () => {
+    if (!form.sku || !form.name) return showToast("SKU and name are required", false);
+    if (products.find(p => p.sku === form.sku)) return showToast("SKU already exists", false);
+    const p = { id: nextId, sku: form.sku, name: form.name, category: form.category, location: form.location, price: parseFloat(form.price) || 0, quantity: parseInt(form.quantity) || 0, threshold: parseInt(form.threshold) || 5, supplier: form.supplier };
+    setProducts(prev => [...prev, p]);
+    setNextId(n => n + 1);
+    setModal(null);
+    showToast(`${p.name} added to inventory`);
+  };
+
+  const saveStock = () => {
+    const qty = parseInt(stockForm.quantity);
+    if (!qty || qty <= 0) return showToast("Enter a valid quantity", false);
+    if (stockForm.type === "out" && qty > selected.quantity) return showToast("Not enough stock", false);
+    const newQty = stockForm.type === "in" ? selected.quantity + qty : selected.quantity - qty;
+    setProducts(prev => prev.map(p => p.id === selected.id ? { ...p, quantity: newQty } : p));
+    setMovements(prev => [{ id: nextMvId, product_id: selected.id, productName: selected.name, sku: selected.sku, type: stockForm.type, quantity: qty, note: stockForm.note, date: new Date().toISOString().slice(0, 10) }, ...prev]);
+    setNextMvId(n => n + 1);
+    setModal(null);
+    showToast(`Stock ${stockForm.type === "in" ? "added" : "removed"} — ${selected.name} now has ${newQty} units`);
+  };
+
+  const deleteProduct = (id) => {
+    setProducts(prev => prev.filter(p => p.id !== id));
+    setModal(null);
+    showToast("Product removed");
+  };
+
+  const nav = [
+    { id: "dashboard", label: "Dashboard", icon: "⬛" },
+    { id: "products", label: "Products", icon: "📦" },
+    { id: "movements", label: "History", icon: "📋" },
+  ];
+
+  return (
+    <div style={{ fontFamily: "'Inter', 'Segoe UI', sans-serif", background: colors.bg, color: colors.text, minHeight: "100vh", display: "flex" }}>
+      {/* Sidebar */}
+      <aside style={{ width: 220, background: colors.surface, borderRight: `1px solid ${colors.border}`, padding: "28px 16px", display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
+        <div style={{ padding: "0 8px 24px" }}>
+          <div style={{ fontSize: 20, fontWeight: 900, color: colors.text, letterSpacing: "-0.02em" }}>Stock<span style={{ color: colors.accent }}>Pilot</span></div>
+          <div style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>Inventory Manager</div>
+        </div>
+        {nav.map(n => (
+          <button key={n.id} onClick={() => setView(n.id)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 9, border: "none", background: view === n.id ? colors.accent + "22" : "none", color: view === n.id ? colors.accentLight : colors.muted, fontWeight: view === n.id ? 700 : 500, fontSize: 14, cursor: "pointer", textAlign: "left", transition: "all 0.15s" }}>
+            <span style={{ fontSize: 15 }}>{n.icon}</span> {n.label}
+          </button>
+        ))}
+        {lowStock.length > 0 && (
+          <div style={{ marginTop: "auto", background: colors.amber + "18", border: `1px solid ${colors.amber}44`, borderRadius: 10, padding: "12px 14px" }}>
+            <div style={{ color: colors.amber, fontWeight: 700, fontSize: 12 }}>⚠ Low Stock</div>
+            <div style={{ color: colors.amber, fontSize: 11, marginTop: 4 }}>{lowStock.length} product{lowStock.length > 1 ? "s" : ""} need restocking</div>
+          </div>
+        )}
+      </aside>
+
+      {/* Main */}
+      <main style={{ flex: 1, padding: 32, overflowY: "auto", maxHeight: "100vh" }}>
+        {/* Toast */}
+        {toast && (
+          <div style={{ position: "fixed", top: 24, right: 24, background: toast.ok ? colors.green + "22" : colors.red + "22", border: `1px solid ${toast.ok ? colors.green : colors.red}55`, color: toast.ok ? colors.green : colors.red, borderRadius: 10, padding: "12px 20px", fontWeight: 600, fontSize: 14, zIndex: 200, maxWidth: 320 }}>
+            {toast.ok ? "✓" : "✕"} {toast.msg}
+          </div>
+        )}
+
+        {/* DASHBOARD */}
+        {view === "dashboard" && (
+          <div>
+            <h2 style={{ margin: "0 0 24px", fontSize: 22, fontWeight: 800 }}>Overview</h2>
+            <div style={{ display: "flex", gap: 16, marginBottom: 28, flexWrap: "wrap" }}>
+              <Stat label="Total Products" value={products.length} sub="in catalog" />
+              <Stat label="Total Stock Value" value={`KES ${totalValue.toLocaleString()}`} sub="across all items" accent={colors.accentLight} />
+              <Stat label="Low Stock Alerts" value={lowStock.length} sub="need restocking" accent={lowStock.length > 0 ? colors.amber : colors.green} />
+              <Stat label="Categories" value={[...new Set(products.map(p => p.category))].length} sub="product types" />
+            </div>
+
+            {lowStock.length > 0 && (
+              <div style={{ marginBottom: 28 }}>
+                <h3 style={{ fontSize: 14, fontWeight: 700, color: colors.amber, marginBottom: 12, textTransform: "uppercase", letterSpacing: "0.06em" }}>⚠ Low Stock Items</h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {lowStock.map(p => (
+                    <div key={p.id} style={{ background: colors.lowStock, border: `1px solid ${colors.lowStockBorder}55`, borderRadius: 10, padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <span style={{ fontWeight: 600, color: colors.text }}>{p.name}</span>
+                        <span style={{ color: colors.muted, fontSize: 12, marginLeft: 10 }}>{p.sku}</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <span style={{ color: colors.amber, fontWeight: 700 }}>{p.quantity} left</span>
+                        <Btn onClick={() => openStock(p)} style={{ padding: "6px 14px", fontSize: 12 }}>Restock</Btn>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <h3 style={{ fontSize: 14, fontWeight: 700, color: colors.muted, marginBottom: 12, textTransform: "uppercase", letterSpacing: "0.06em" }}>Recent Movements</h3>
+            <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 14, overflow: "hidden" }}>
+              {movements.slice(0, 5).map((m, i) => (
+                <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 20px", borderTop: i > 0 ? `1px solid ${colors.border}` : "none" }}>
+                  <div>
+                    <span style={{ fontWeight: 600 }}>{m.productName}</span>
+                    <span style={{ color: colors.muted, fontSize: 12, marginLeft: 8 }}>{m.note || "—"}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <Badge color={m.type === "in" ? colors.green : colors.red}>{m.type === "in" ? `+${m.quantity}` : `-${m.quantity}`}</Badge>
+                    <span style={{ color: colors.muted, fontSize: 12 }}>{m.date}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* PRODUCTS */}
+        {view === "products" && (
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Products</h2>
+              <Btn onClick={openAdd}>+ Add Product</Btn>
+            </div>
+
+            <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or SKU…" style={{ flex: 1, background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 9, padding: "10px 14px", color: colors.text, fontSize: 14, outline: "none" }} />
+              <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 9, padding: "10px 14px", color: colors.text, fontSize: 14, outline: "none" }}>
+                <option>All</option>
+                {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+              </select>
+            </div>
+
+            <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 14, overflow: "hidden" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr 1fr 80px 100px 120px 100px", padding: "10px 20px", background: colors.surface, borderBottom: `1px solid ${colors.border}`, color: colors.muted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", gap: 8 }}>
+                <span>SKU</span><span>Product</span><span>Category</span><span>Qty</span><span>Price</span><span>Location</span><span>Actions</span>
+              </div>
+              {filtered.length === 0 && <div style={{ padding: 32, textAlign: "center", color: colors.muted }}>No products match your search.</div>}
+              {filtered.map((p, i) => (
+                <div key={p.id} style={{ display: "grid", gridTemplateColumns: "1fr 2fr 1fr 80px 100px 120px 100px", padding: "14px 20px", borderTop: i > 0 ? `1px solid ${colors.border}` : "none", alignItems: "center", gap: 8, background: p.quantity <= p.threshold ? colors.lowStock : "transparent" }}>
+                  <span style={{ color: colors.muted, fontSize: 12, fontFamily: "monospace" }}>{p.sku}</span>
+                  <div>
+                    <div style={{ fontWeight: 600, cursor: "pointer", color: colors.accentLight }} onClick={() => openDetail(p)}>{p.name}</div>
+                    <div style={{ color: colors.muted, fontSize: 11 }}>{p.supplier}</div>
+                  </div>
+                  <Badge color={colors.muted}>{p.category}</Badge>
+                  <span style={{ fontWeight: 700, color: p.quantity <= p.threshold ? colors.amber : colors.green }}>{p.quantity}</span>
+                  <span style={{ color: colors.muted }}>KES {p.price.toLocaleString()}</span>
+                  <span style={{ color: colors.muted, fontSize: 12 }}>{p.location}</span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button onClick={() => openStock(p)} title="Adjust stock" style={{ background: colors.accent + "22", color: colors.accentLight, border: "none", borderRadius: 7, padding: "6px 10px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Stock</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* MOVEMENTS */}
+        {view === "movements" && (
+          <div>
+            <h2 style={{ margin: "0 0 24px", fontSize: 22, fontWeight: 800 }}>Stock Movement History</h2>
+            <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 14, overflow: "hidden" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr 80px 100px 2fr 100px", padding: "10px 20px", background: colors.surface, borderBottom: `1px solid ${colors.border}`, color: colors.muted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", gap: 8 }}>
+                <span>SKU</span><span>Product</span><span>Type</span><span>Qty</span><span>Note</span><span>Date</span>
+              </div>
+              {movements.length === 0 && <div style={{ padding: 32, textAlign: "center", color: colors.muted }}>No movements recorded yet.</div>}
+              {movements.map((m, i) => (
+                <div key={m.id} style={{ display: "grid", gridTemplateColumns: "1fr 2fr 80px 100px 2fr 100px", padding: "14px 20px", borderTop: i > 0 ? `1px solid ${colors.border}` : "none", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: colors.muted, fontSize: 12, fontFamily: "monospace" }}>{m.sku}</span>
+                  <span style={{ fontWeight: 600 }}>{m.productName}</span>
+                  <Badge color={m.type === "in" ? colors.green : colors.red}>{m.type}</Badge>
+                  <span style={{ fontWeight: 700, color: m.type === "in" ? colors.green : colors.red }}>{m.type === "in" ? "+" : "-"}{m.quantity}</span>
+                  <span style={{ color: colors.muted, fontSize: 13 }}>{m.note || "—"}</span>
+                  <span style={{ color: colors.muted, fontSize: 12 }}>{m.date}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MODALS */}
+      {modal === "add" && (
+        <Modal title="Add Product" onClose={() => setModal(null)}>
+          <Input label="SKU *" value={form.sku} onChange={e => setForm(f => ({ ...f, sku: e.target.value }))} placeholder="e.g. ELC-003" />
+          <Input label="Product Name *" value={form.name} 
